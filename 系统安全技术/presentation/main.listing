@@ -1,0 +1,4 @@
+assume {:id "id25"} e#0#AT#1 ==
+    Div(e#0#AT#0, LitInt(2));
+assume {:id "id26"} b#0#AT#1 ==
+    Mul(b#0#AT#0, b#0#AT#0);

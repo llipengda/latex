@@ -1,0 +1,917 @@
+% !LW recipe = xe
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\usefonttheme{professionalfonts}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{frametitle continuation}[from second][(cont.)]
+
+\setbeamertemplate{page number in head/foot}[totalframenumber]
+
+% \setbeameroption{show notes on second screen=right}
+
+\usepackage[UTF8]{ctex}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[listings]{tcolorbox}
+\usepackage{xeCJKfntef}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+\definecolor{ECNUred}{RGB}{164,31,53}
+\definecolor{explanationblue}{RGB}{35,85,145}
+\setbeamercolor{structure}{fg=ECNUred}
+\setbeamercolor{titlelike}{fg=white,bg=ECNUred}
+\AddToHook{env/beamer@framepauses/begin}{\usebeamercolor[fg]{normal text}}
+
+\tcbuselibrary{skins}
+\tcbset{slide box/.style={
+    enhanced, coltext=black, fonttitle=\small\bfseries,
+    boxsep=0pt, left=0.8em, right=0.8em,
+    before skip=0.65em, after skip=0.35em,
+    before upper={\setlength{\abovedisplayskip}{0.3em}%
+                  \setlength{\belowdisplayskip}{0.3em}}
+}}
+\tcbset{slide outlined box/.style={
+    slide box, sharp corners,
+    colback=white, colframe=#1!55!white, boxrule=0.55pt,
+    top=0.7em, bottom=0.4em, coltitle=#1,
+    attach boxed title to top left={xshift=0.7em,yshift=-\tcboxedtitleheight/2},
+    boxed title style={colback=white,frame hidden,sharp corners,
+                       left=0.3em,right=0.3em,top=0pt,bottom=0pt}
+}}
+\newtcolorbox{theorembox}[1]{
+    slide outlined box=ECNUred, title={#1}
+}
+\newtcolorbox{explanationbox}[1]{
+    slide outlined box=explanationblue, title={#1}
+}
+\newtcolorbox{slideexample}[1]{
+    slide box, title={#1}, sharp corners, frame hidden,
+    colback=ECNUred!10!white, colbacktitle=ECNUred!10!white,
+    coltitle=ECNUred, titlerule=0pt,
+    toptitle=0.45em, bottomtitle=0pt, top=0.15em, bottom=0.45em
+}
+
+\let\mathunderline\underline
+\renewcommand{\underline}{\CJKunderline}
+
+\newcommand{\pseudokeyword}[1]{\text{\sffamily\bfseries\color{black}#1}}
+
+\lstset{
+    language=C,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\sffamily\bfseries\color{black},
+    commentstyle=\itshape\color{black!60},
+    numbers=left,
+    firstnumber=1,
+    numberstyle=\ttfamily\scriptsize\color{black!55},
+    numbersep=0.7em,
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    breaklines=true
+}
+
+\newtcblisting{codeblock}[1][]{
+    listing only, listing options={#1},
+    hbox, center,
+    colback=black!3, colframe=black!20,
+    boxrule=0.4pt, sharp corners,
+    left=2.5em, right=0.6em, top=0.3em, bottom=0.3em
+}
+
+\lstdefinelanguage{Dafny}{
+    morekeywords={import,opened,method,returns,requires,ensures,
+                  invariant,decreases,assert,var,while,if,else,int},
+    sensitive=true,
+    morecomment=[l]{//}
+}
+\lstdefinestyle{dafny}{
+    language=Dafny,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\bfseries\color{ECNUred},
+    commentstyle=\itshape\color{black!50},
+    numbers=left,
+    xleftmargin=1.8em,
+    columns=fullflexible,
+    keepspaces=true,
+    showstringspaces=false,
+    breaklines=true,
+    aboveskip=0pt,
+    belowskip=0pt
+}
+\newtcblisting{dafnycode}[1][]{
+    listing only,
+    listing options={style=dafny,#1},
+    colback=black!3,colframe=black!20,boxrule=0.4pt,sharp corners,
+    left=0.6em,right=0.6em,top=0.45em,bottom=0.45em,
+    before skip=0.45em,after skip=0.45em
+}
+
+\newcommand{\questionbox}[1]{%
+    \begin{tcolorbox}[
+        hbox, center, sharp corners, boxrule=0.5pt,
+        colframe=ECNUred!55!white, colback=ECNUred!10!white,
+        boxsep=0pt, left=1em, right=1em, top=0.65em, bottom=0.65em,
+        fontupper=\large
+    ]
+    #1%
+    \end{tcolorbox}%
+}
+
+\title{Hoare Logic \& Dafny}
+\author[李鹏达、陈喆、周仕哲、甄元浩]{\texorpdfstring{\underline{李鹏达}}{李鹏达}、陈喆、周仕哲、甄元浩}
+\date{2026 年 11 月 24 日}
+
+\begin{document}
+
+\begin{frame}
+    \setbeamerfont{title}{size=\LARGE}
+    \titlepage
+\end{frame}
+
+\begin{frame}{目录}
+    \tableofcontents
+\end{frame}
+
+\section{Hoare Logic}
+
+\begin{frame}[fragile]{引入}
+
+\note[item]<1>{这是一个计算整数幂的程序——快速幂.我们可以阅读代码，理解其运行逻辑，判断它应该是正确的，也可以设计很多测试用例，用不同的底数和指数测试返回值是否正确.}
+
+\begin{codeblock}
+int power(int a, int n) {
+    int b = a, e = n, r = 1;
+    while (e > 0) {
+        if (e % 2 == 1) 
+            r *= b;
+        e /= 2;
+        b *= b;
+    }
+    return r;
+}
+\end{codeblock}
+
+\note[item]<1>{然而，无论是我们的判断还是测试终归不是严格的证明.那么，是否有可能让我们像证明数学定理一样，使用数学方法来严格证明程序的正确性呢？}
+
+\vspace{1em}
+\pause
+\questionbox{能否使用\textcolor{structure.fg}{\textbf{数学方法}}严格证明程序的正确性？}
+
+\note<2>[item]{幸运的是，Hoare在1969年就提出了一种方法，让我们能够形式化地证明程序的正确性.我们称这种方法为Hoare逻辑.}
+
+\end{frame}
+
+\begin{frame}{Hoare 三元组}
+            \begin{theorembox}{Hoare 三元组}
+    \[
+        \underbrace{\{\,P\,\}}_{\substack{\text{前置条件}\\ \text{Precondition}}}
+        \qquad
+        \underbrace{C}_{\substack{\text{程序/语句}\\ \text{Command}}}
+        \qquad
+        \underbrace{\{\,Q\,\}}_{\substack{\text{后置条件}\\ \text{Postcondition}}}
+    \]
+
+    \begin{itemize}
+        \item 前置条件 $P$ ：$C$执行前假定成立的性质.
+        \item 后置条件 $Q$ ：$C$执行结束后应当满足的性质.
+    \end{itemize}
+
+    \medskip
+
+    \large\textbf{
+        若 $C$ 在满足前置条件 $P$ 的状态下执行并终止，则终止状态满足后置条件 $Q$.
+    }
+    \end{theorembox}
+
+\pause
+\begin{slideexample}{示例}
+    对于前面的快速幂程序，如果能够证明
+$$
+        \{n\ge 0\}
+        \quad r:=\mathsf{power}(a,n)\quad \{r=a^n\}
+$$
+    那么我们就可以证明其正确性.
+\end{slideexample}
+
+\end{frame}
+
+\begin{frame}{公理}
+    \begin{theorembox}{空语句公理}
+        \[ \frac{}{\{P\}\quad \mathsf{skip}\quad \{P\}} \]
+    \end{theorembox}
+    \pause
+    \begin{theorembox}{赋值公理}
+        \[ \frac{}{\{Q[E/x]\}\quad x:=E\quad \{Q\}} \]
+        把后置条件 $Q$ 中自由出现的 $x$ 换成表达式 $E$，即可得到前置条件.
+    \end{theorembox}
+    \pause
+    \begin{slideexample}{示例}
+        \[
+            \frac{
+            }{
+                \{x+1>0\}\; x:=x+1\;\{x>0\}
+            }
+        \]
+    \end{slideexample}
+\end{frame}
+
+\begin{frame}{顺序规则}
+    \[
+        \frac{\{P\}\ C_1\ \{R\}\qquad \{R\}\ C_2\ \{Q\}}
+             {\{P\}\ C_1\,;\,C_2\ \{Q\}}
+    \]
+    \medskip
+    要证明从前置条件 $P$ 出发顺序执行 $C_1$、$C_2$ 可得到后置条件 $Q$，可以选取中间断言 $R$，分别证明 $\{P\}\,C_1\,\{R\}$ 和 $\{R\}\,C_2\,\{Q\}$.
+    \pause
+    \begin{slideexample}{示例}
+        \[
+            \frac{
+                \{x+1>0\}\; x:=x+1\; \textcolor{structure.fg}{\{x>0\}}
+                \qquad
+                \textcolor{structure.fg}{\{x>0\}}\; y:=x\; \{y>0\}
+            }{
+                \{x+1>0\}\; x:=x+1\,;\; y:=x\; \{y>0\}
+            }
+        \]
+    \end{slideexample}
+\end{frame}
+
+\begin{frame}{后果规则\&条件规则}
+    \small
+    \begin{theorembox}{后果规则}
+        \[
+            \frac{P'\Rightarrow P\qquad \{P\}\ C\ \{Q\}\qquad Q\Rightarrow Q'}
+                 {\{P'\}\ C\ \{Q'\}}
+        \]
+        为了证明 $\{P'\}\ C\ \{Q'\}$，可以使用\underline{更弱的前置条件 $P$}，
+        并证明\underline{更强的后置条件 $Q$}.
+    \end{theorembox}
+    \begin{theorembox}{条件规则}
+        \[
+            \frac{\{P\land B\}\ C_1\ \{Q\}\qquad
+                  \{P\land\neg B\}\ C_2\ \{Q\}}
+                 {\{P\}\ \mathsf{if}\ B\ \mathsf{then}\ C_1\
+                           \mathsf{else}\ C_2\ \{Q\}}
+        \]
+        \begin{itemize}
+            \item 若 $B$ 成立，从 $P\land B$ 出发，证明 $C_1$ 执行后满足 $Q$；
+            \item 若 $B$ 不成立，从 $P\land\neg B$ 出发，证明 $C_2$ 执行后满足 $Q$；
+        \end{itemize}
+        两个分支都得到同一后置条件 $Q$，从而证明整个 if 语句执行后满足 $Q$.
+    \end{theorembox}
+\end{frame}
+
+% \begin{frame}[fragile,allowframebreaks]{示例：计算两个整数的距离}
+%     \begin{tcolorbox}[hbox,center,sharp corners,colback=black!3,
+%         colframe=black!20,boxrule=0.4pt,left=0.6em,right=0.6em]
+%         \small
+%         \(\begin{array}{@{}>{\color{black!55}\scriptscriptstyle}r@{\enspace}l@{}}
+%             1 & \mathsf{distance}(a,b)\mathpunct{:}\\
+%             2 & \quad d:=a-b\\
+%             3 & \quad \pseudokeyword{if}\ d<0\ \pseudokeyword{then}\\
+%             4 & \qquad r:=-d\\
+%             5 & \quad \pseudokeyword{else}\\
+%             6 & \qquad r:=d
+%         \end{array}\)
+%     \end{tcolorbox}
+%     \[ \{a,b\in\mathbb Z\}\quad \mathsf{distance}(a,b)\quad \{r=|a-b|\} \]
+
+%     \framebreak
+
+%     \small
+%     \[
+%     \begin{array}{@{}l@{\qquad}l@{}}
+%         \{a,b\in\mathbb Z\}\ \Rightarrow\ \{a-b=a-b\} & \text{\scriptsize 赋值公理 $[a-b/d]$}\\
+%         \mathunderline{d:=a-b}\\[0.15em]
+%         \{d=a-b\} \\
+%         \mathunderline{\pseudokeyword{if}\ d<0\ \pseudokeyword{then}}\\[0.15em]
+%         \quad \{d=a-b\land d<0\}\ \Rightarrow\ \{-d=|a-b|\} & \text{\scriptsize 条件规则,赋值公理$[-d/r]$}\\
+%         \quad \mathunderline{r:=-d}\\[0.15em]
+%         \quad \{r=|a-b|\} \\
+%         \mathunderline{\pseudokeyword{else}}\\[0.15em]
+%         \quad \{d=a-b\land d\geq 0\}\ \Rightarrow\ \{d=|a-b|\} & \text{\scriptsize 条件规则,赋值公理$[d/r]$}\\
+%         \quad \mathunderline{r:=d}\\[0.15em]
+%         \quad \{r=|a-b|\} \\
+%         \{r=|a-b|\}
+%     \end{array}
+%     \]
+% \end{frame}
+
+\begin{frame}[allowframebreaks]{循环规则}
+    \begin{center}
+        $\{P\}$
+        while $B$ do $C$
+        $\{Q\}$
+    \end{center}
+    \begin{questionbox}{
+    如果只用前面的公理和推导规则，怎样证明一个含有循环的程序？
+    }
+    \end{questionbox}
+    \medskip
+
+
+    循环执行的次数是\textbf{不确定的}，因此我们无法使用顺序规则将循环展开为有限个语句.
+
+    \medskip
+    注意到,循环每一轮执行的都是同一个 $C$.\\
+    如果我们能找到一个性质 $I$,它\textbf{在循环的每一轮中都成立},并且可以借助它推导出后置条件 $Q$,那么无需展开循环,就能证明整个循环的正确性.
+
+    \framebreak
+
+    \begin{theorembox}{循环不变式(invariant)}
+        \underline{循环不变式} $I$ 是每次判断循环条件 $B$ 时都成立的断言.
+    \end{theorembox}
+
+    \[
+        \frac{\{I\land B\}\ C\ \{I\}}
+             {\{I\}\ \mathsf{while}\ B\ \mathsf{do}\ C\ \{I\land\neg B\}}
+    \]
+    \medskip
+
+    \begin{itemize}
+        \item \textbf{初始化：}循环开始时，$I$ 成立. $(P \Rightarrow I)$
+        \item \textbf{保持：}如果循环不变式成立，证明执行一次循环体 $C$ 后 $I$ 仍成立. $(\{I\land B\}\ C\ \{I\})$
+        \item \textbf{退出：}循环退出时，足以推导出后置条件 $Q$. $(I\land\neg B \Rightarrow Q)$
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{示例：快速幂的循环不变式}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.49\textwidth}
+            \footnotesize
+                \[
+                    I:\quad
+                    \underbrace{r}_{\text{已算出的因子}}\cdot
+                    \underbrace{b^e}_{\text{剩余的幂}}=a^n
+                    \land e \ge 0
+                \]
+            \begin{itemize}
+                \item \textbf{初始化}\quad $rb^e=1\cdot a^n=a^n$，且 $e=n\ge0$.
+                \item \textbf{保持}\quad 令 $k=\lfloor e/2\rfloor$. 由 $e>0$ 得 $k\ge0$.
+                \par
+                \(\begin{array}[t]{@{}l@{}}
+                    \{r\cdot b^e=a^n \land e \ge 0 \land e>0\}\\
+                    \mathunderline{\pseudokeyword{if}\ e\bmod 2=1\ \pseudokeyword{then}}\\
+                    \quad\{e=2k+1\ \land\ (rb)b^{2k}=a^n\} \\
+                    \quad\mathunderline{r:=rb}\\
+                    \quad\{rb^{2k}=a^n\land k \ge 0\}\\
+                    \mathunderline{\pseudokeyword{else}}\\
+                    \quad\{e=2k\ \land\ rb^{2k}=a^n\}\\
+                    \quad\mathunderline{\pseudokeyword{skip}}\\
+                    \quad\{rb^{2k}=a^n\land k \ge 0\}\\
+                    \{rb^{2k}=a^n\land k\ge0\}\\
+                    \mathunderline{e:=\lfloor e/2\rfloor}\\
+                    \{rb^{2e}=a^n\land e\ge0\}\\
+                    \mathunderline{b:=b^2}\\
+                    \{rb^e=a^n\land e\ge0\}
+                \end{array}\)
+                \item \textbf{退出}\quad $I\land e\le0\Rightarrow e=0\land r=a^n$.
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.49\textwidth}
+            \begin{tcolorbox}[hbox,center,sharp corners,colback=black!3,
+                colframe=black!20,boxrule=0.4pt,left=0.3em,right=0.3em]
+                \footnotesize
+                \(\begin{array}{@{}>{\color{black!55}\scriptscriptstyle}r@{\enspace}l@{}}
+                    1 & \mathsf{power}(a,n)\mathpunct{:}\\
+                    2 & \quad (b,e,r):=(a,n,1)\\
+                    3 & \quad \pseudokeyword{while}\ e>0\ \pseudokeyword{do}\\
+                    4 & \qquad \pseudokeyword{if}\ e\bmod 2=1\ \pseudokeyword{then}\\
+                    5 & \qquad\quad r:=r\cdot b\\
+                    6 & \qquad e:=\lfloor e/2\rfloor\\
+                    7 & \qquad b:=b^2\\
+                \end{array}\)
+            \end{tcolorbox}
+            \[
+            \scalebox{0.75}{$\displaystyle
+                \begin{aligned}
+                    & \{b=a \land e=n \land r=1 \land n \ge 0\} \\
+                    & \mathbf{while}\ e>0\ \mathbf{do} \;\cdots \\
+                    & \{r=a^n\}
+                \end{aligned}
+            $}
+            \]
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{终止性}
+    \begin{theorembox}{\alt<2->{部分正确性（partial correctness）}{}}
+        若 $C$ 在满足前置条件 $P$ 的状态下\alt<2->{\textcolor{ECNUred}{\textbf{执行并终止}}}{执行并终止}，则终止状态满足后置条件 $Q$.
+    \end{theorembox}
+    \pause
+    \begin{theorembox}{完全正确性（total correctness）}
+    若 $C$ 在满足前置条件 $P$ 的状态下执行，则 $C$ {\textcolor{ECNUred}{\textbf{必然终止}}}，且终止状态满足后置条件 $Q$.
+\end{theorembox}
+
+\pause
+ \medskip
+    \questionbox{如何保证循环\textcolor{ECNUred}{\textbf{一定会终止}}？}
+
+\pause
+
+    \begin{theorembox}{循环变式}
+    \underline{循环变式} $V$ 是每次执行循环体后都\textbf{严格减小}、且不会一直减小下去的整数表达式.
+\end{theorembox}
+
+
+\begin{itemize}
+    \item \textbf{有下界：}循环体执行时，$V\ge0$. $(I\land B\Rightarrow V\ge 0)$
+    \item \textbf{递减：}执行一次循环体 $C$ 后，$V$ 严格减小. $(\{I\land B\land V=v_0\}\ C\ \{V<v_0\})$
+\end{itemize}
+    
+\end{frame}
+
+\begin{frame}{示例：快速幂的循环变式}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.49\textwidth}
+            \footnotesize
+            \[
+                V:\quad e
+            \]
+            \begin{itemize}
+                \item \textbf{有下界}\quad 由 $I$ 得 $e\ge0$，故 $I\land e>0\Rightarrow e\ge0$.
+                \item \textbf{递减}\quad 令 $e=v_0>0$.
+                \par
+                \(\begin{array}[t]{@{}l@{}}
+                    \{e=v_0\land e>0\}\\
+                    \mathunderline{\pseudokeyword{if}\ e\bmod 2=1\ \pseudokeyword{then}}\\
+                    \quad\{e=v_0\land e>0\}\\
+                    \quad\mathunderline{r:=rb}\\
+                    \mathunderline{\pseudokeyword{else}}\\
+                    \quad\{e=v_0\land e>0\}\\
+                    \quad\mathunderline{\pseudokeyword{skip}}\\
+                    \{e=v_0\land e>0\}\ \Rightarrow\ \{\lfloor e/2\rfloor<v_0\}\\
+                    \mathunderline{e:=\lfloor e/2\rfloor}\\
+                    \{e<v_0\}\\
+                    \mathunderline{b:=b^2}\\
+                    \{e<v_0\}
+                \end{array}\)
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.49\textwidth}
+            \begin{tcolorbox}[hbox,center,sharp corners,colback=black!3,
+                colframe=black!20,boxrule=0.4pt,left=0.3em,right=0.3em]
+                \footnotesize
+                \(\begin{array}{@{}>{\color{black!55}\scriptscriptstyle}r@{\enspace}l@{}}
+                    1 & \mathsf{power}(a,n)\mathpunct{:}\\
+                    2 & \quad (b,e,r):=(a,n,1)\\
+                    3 & \quad \pseudokeyword{while}\ e>0\ \pseudokeyword{do}\\
+                    4 & \qquad \pseudokeyword{if}\ e\bmod 2=1\ \pseudokeyword{then}\\
+                    5 & \qquad\quad r:=r\cdot b\\
+                    6 & \qquad e:=\lfloor e/2\rfloor\\
+                    7 & \qquad b:=b^2\\
+                \end{array}\)
+            \end{tcolorbox}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}{小结}
+\begin{theorembox}{Hoare 逻辑}
+    \underline{Hoare 逻辑} 使用 Hoare 三元组 $\{P\}\ C\ \{Q\}$ 刻画程序 $C$ 的行为：
+
+    \smallskip
+
+    {\kaishu \quad 若 $C$ 在满足前置条件 $P$ 的状态下执行并终止，则终止状态满足后置条件 $Q$.}
+
+    \medskip
+
+    借助一组\textbf{公理}与\textbf{推导规则}，可以证明该三元组成立，
+    从而证明程序 $C$ 的\textbf{部分正确性}.
+
+    \medskip
+    \textbf{完全正确性} $=$ \textbf{部分正确性} $+$ \textbf{终止性}.
+\end{theorembox}
+
+    \medskip
+使用 Hoare 逻辑证明程序正确性的一般步骤：
+\begin{enumerate}
+    \item 明确要证明的 Hoare 三元组 $\{P\}\ C\ \{Q\}$；
+    \item 使用{\color{ECNUred}\textbf{顺序规则}}和{\color{ECNUred}\textbf{条件规则}}对程序进行分解，
+          直至基本语句，再逐一证明；
+    \item 对于循环，选取{\color{ECNUred}\textbf{循环不变式}}证明其部分正确性，
+          并选取{\color{ECNUred}\textbf{循环变式}}证明其必然终止，
+          从而得到完全正确性.
+\end{enumerate}
+
+    \pause
+    \questionbox{这些推导步骤高度机械，\textcolor{ECNUred}{\textbf{能否交给计算机完成？}}}
+\end{frame}
+
+\section{Dafny}
+
+\begin{frame}[fragile]{Dafny}
+
+    \begin{center}
+        \includegraphics[height=0.28\textheight]{dafny-logo.jpg}
+    \end{center}
+
+    \begin{explanationbox}{Dafny}
+    \underline{Dafny} 是一种支持\textbf{自动程序验证}的编程语言，
+可将 Hoare 逻辑中的推导与证明交由验证器自动完成.
+
+\medskip
+
+开发者在程序中标注前置条件、后置条件和循环不变式等规约，
+验证器据此自动检验程序是否满足这些规约,从而判断程序的正确性.
+    \end{explanationbox}
+
+
+    
+\end{frame}
+
+\begin{frame}[fragile]{示例：快速幂程序}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.61\textwidth}
+            \vspace{-1em}
+            \begin{dafnycode}[basicstyle=\ttfamily\fontsize{7.2}{8.1}\selectfont]
+import opened Std.Arithmetic.Power
+
+method power(a: int, n: int) returns (r: int)
+  requires n >= 0
+  ensures r == Pow(a, n)
+{
+  var b := a;
+  var e := n;
+  r := 1;
+  while e > 0
+    invariant e >= 0
+    invariant r * Pow(b, e) == Pow(a, n)
+    decreases e
+  {
+    LemmaPowMultiplies(b, 2, e / 2);
+    if e % 2 == 1 {
+      r := r * b;
+    }
+    e := e / 2;
+    b := b * b;
+  }
+}
+            \end{dafnycode}
+        \end{column}
+        \begin{column}{0.35\textwidth}
+            \small
+            \lstset{style=dafny,numbers=none,xleftmargin=0pt,basicstyle=\ttfamily\fontsize{8}{9.5}\selectfont}
+            {\textbf{前置条件 $P$}}
+            \par\smallskip
+\begin{lstlisting}
+requires n >= 0
+\end{lstlisting}
+            \medskip
+            \begin{uncoverenv}<2->
+                {\textbf{后置条件 $Q$}}
+                \par\smallskip
+\begin{lstlisting}
+ensures r == Pow(a, n)
+\end{lstlisting}
+                \medskip
+            \end{uncoverenv}
+            \begin{uncoverenv}<3->
+                {\textbf{循环不变式 $I$}}
+                \par\smallskip
+\begin{lstlisting}
+invariant e >= 0
+invariant r * Pow(b, e)
+          == Pow(a, n)
+\end{lstlisting}
+                \medskip
+                {\textbf{循环变式 $V$}}
+                \par\smallskip
+\begin{lstlisting}
+decreases e
+\end{lstlisting}
+            \end{uncoverenv}
+        \end{column}
+    \end{columns}
+    \note{依次指出代码中 requires、ensures 和两个 invariant 对应的具体数学条件。decreases e 指定终止度量。Pow 来自标准库，表示数学幂。int 表示数学整数。接下来介绍 Dafny、Boogie 和 Z3 之间的验证流程与分工。}
+\end{frame}
+
+\begin{frame}[allowframebreaks, fragile]{Dafny 的验证流程}
+    \begin{center}
+    \begin{tikzpicture}[
+        node distance=0.9cm,
+        box/.style={draw=ECNUred!55!white, fill=ECNUred!10!white,
+                    minimum width=2.5cm, minimum height=1.1cm,
+                    align=center, font=\small},
+        arr/.style={-{Stealth}, thick}]
+        \node[box] (dfy) {Dafny 程序\\[-2pt]\scriptsize 代码 + 规约};
+        \node[box, right=of dfy] (bpl) {Boogie 程序\\[-2pt]\scriptsize 中间表示};
+        \node[box, right=of bpl] (vc)  {验证条件（VC）\\[-2pt]\scriptsize 逻辑公式};
+        \node[box, right=of vc]  (z3)  {Z3\\[-2pt]\scriptsize SMT 求解器};
+        \draw[arr] (dfy) -- (bpl);
+        \draw[arr] (bpl) -- (vc);
+        \draw[arr] (vc)  -- (z3);
+        \draw[arr, dashed] (z3.south) -- ++(0,-0.9) coordinate (m)
+            -- (m -| dfy.south) node[midway, below, font=\scriptsize]
+               {验证通过，或定位到未能证明的规约}
+            -- (dfy.south);
+    \end{tikzpicture}
+    \end{center}
+
+    \medskip
+    \begin{itemize}
+        \item \textbf{Dafny 前端}：将代码与规约翻译为 Boogie 程序，并补充隐含的检查（如除零、数组越界等）.
+        \item \textbf{Boogie}：将程序及其规约转化为逻辑公式，即\underline{验证条件}.
+        \item \textbf{Z3}：判定验证条件是否成立,并在不成立时给出反例.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile,allowframebreaks]{Dafny 的验证流程}
+    \framesubtitle{翻译到 Boogie}
+
+    \begin{explanationbox}
+    {Boogie}
+    \underline{Boogie} 是一种\textbf{中间验证语言}，用作其他语言构建程序验证器的中间层.
+
+    \medskip
+    它是一种简单的命令式语言，支持过程、变量、循环等，
+    并原生支持 \texttt{requires}、\texttt{ensures}、\texttt{invariant} 等规约.
+    \end{explanationbox}
+
+    \medskip
+
+    Dafny 将程序翻译为 Boogie 时，会生成多类验证任务，并自动补充规约之外的检查：
+
+    \begin{itemize}
+        \item \textbf{规约的良构性检查：}\texttt{requires}、\texttt{ensures} 中的表达式须有意义，如除数非零.
+\item \textbf{方法体满足规约：}假设 \texttt{requires}，证明 \texttt{ensures}.
+\item \textbf{调用的契约化：}调用其他方法时，调用前证明其 \texttt{requires}，调用后假设其 \texttt{ensures}成立.
+\item \textbf{终止性检查：}\texttt{decreases} 须严格减小且有下界.
+\item \textbf{隐含的安全检查：}代码中的除零、数组越界等.
+\item \textbf{数据结构与堆的建模：}将序列、集合、对象等的行为用逻辑公理描述，使求解器能够推理它们.
+    \end{itemize}
+
+    \framebreak
+
+        \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.3\textwidth}
+            \textcolor{ECNUred}{\textbf{Dafny}}
+            \begin{dafnycode}[basicstyle=\ttfamily\fontsize{7.6}{8.6}\selectfont]
+while e > 0
+  invariant e >= 0
+  // ...
+  decreases e
+{
+  // ...
+  e := e / 2;
+  b := b * b;
+}
+            \end{dafnycode}
+        \end{column}
+        \begin{column}{0.69\textwidth}
+                \textcolor{ECNUred}{\textbf{Boogie${}^*$}}
+                \begin{dafnycode}[basicstyle=\ttfamily\fontsize{6.6}{7.6}\selectfont,morekeywords={procedure,assume,break}]
+while (true)
+  invariant {:id "id11"} $w$loop#0 ==> e#0 >= LitInt(0);
+  // ...
+{
+    // ...
+    if (0 >= e#0) break;
+    assume true;
+    $decr$loop#00 := e#0;
+    // ...
+    assert {:id "id24"} LitInt(2) != 0;
+    assume true;
+    e#0 := Div(e#0, LitInt(2));
+    // ...
+    b#0 := Mul(b#0, b#0);
+    // ...
+    assert {:id "id27"} 0 <= $decr$loop#00 || e#0 == $decr$loop#00;
+    assert {:id "id28"} e#0 < $decr$loop#00;
+    // ...
+}
+                \end{dafnycode}
+
+        \footnotesize${}^*\text{有省略和简化}$
+        \end{column}
+    \end{columns}
+\end{frame}
+
+\begin{frame}[fragile,allowframebreaks]{Dafny 的验证流程}
+    \framesubtitle{消除循环与赋值}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.43\textwidth}
+            \textcolor{ECNUred}{\textbf{带有循环的程序}}
+            \begin{dafnycode}
+while B
+  invariant I
+  decreases V
+{
+  C
+}
+            \end{dafnycode}
+            \medskip
+            \small
+            \[
+                \frac{\{I\land B\}\ C\ \{I\}}
+                     {\{I\}\ \mathsf{while}\ B\ \mathsf{do}\ C\ \{I\land\neg B\}}
+            \]
+            \[
+                \frac{
+                    I\land B \Rightarrow V\ge 0,
+                    \{I\land B\land V=v_0\}\ C\ \{V<v_0\}
+                }{\mathsf{while}\ B\ \mathsf{do}\ C\ \text{一定终止}}
+            \]
+        \end{column}
+        \begin{column}{0.53\textwidth}
+            \textcolor{ECNUred}{\textbf{消除循环后}}
+            \begin{dafnycode}[basicstyle=\ttfamily\fontsize{8}{9}\selectfont,morekeywords={goto,havoc,assume,return,false}]
+Entry:
+  assert I; goto LoopHead;
+LoopHead:
+  havoc X;
+  assume I;
+  goto LoopBody, LoopExit;
+LoopBody:
+  assume B;
+  oldV := V;
+  C;
+  assert 0 <= oldV;
+  assert V < oldV;
+  assert I;
+  assume false; return;
+LoopExit:
+  assume !B; goto AfterLoop;
+AfterLoop: // 后续代码
+            \end{dafnycode}
+        \end{column}
+    \end{columns}
+
+    \framebreak
+\begin{explanationbox}{消除赋值}
+    \underbar{消除赋值}时，Boogie 会将变量更新前后的值分别命名，再用 assume 描述新值与旧值的关系，将赋值语句转化为逻辑约束.
+\end{explanationbox}
+    
+    \medskip
+
+    \begin{slideexample}{示例}
+    \vspace{1em}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.42\textwidth}
+            \textcolor{ECNUred}{\textbf{消除赋值前}}
+            \begin{dafnycode}[basicstyle=\ttfamily\footnotesize]
+e#0 := Div(e#0, LitInt(2));
+b#0 := Mul(b#0, b#0);
+            \end{dafnycode}
+        \end{column}
+        \begin{column}{0.54\textwidth}
+            \textcolor{ECNUred}{\textbf{消除赋值后}}
+            \begin{dafnycode}[basicstyle=\ttfamily\footnotesize,morekeywords={assume}]
+assume {:id "id25"} e#0#AT#1 ==
+    Div(e#0#AT#0, LitInt(2));
+assume {:id "id26"} b#0#AT#1 ==
+    Mul(b#0#AT#0, b#0#AT#0);
+            \end{dafnycode}
+        \end{column}
+    \end{columns}
+    \medskip
+    \[
+        e := \lfloor e/2\rfloor; b:=b^2 
+        \qquad
+        \to 
+        \qquad
+        e_1=\lfloor e_0/2\rfloor, b_1=b_0^2.
+    \]
+            
+    \end{slideexample}
+\end{frame}
+
+\begin{frame}[fragile,allowframebreaks]{Dafny 的验证流程}
+    \framesubtitle{计算最弱前置条件 \& 生成验证条件}
+    \small
+    \begin{theorembox}
+        {最弱自由前置条件(weakest liberal precondition, $\mathrm{wlp}$)}
+        \underline{最弱自由前置条件} $\mathrm{wlp}(C, Q)$表示使得程序 $C$ 从任一满足它的状态出发，若终止，则终止状态满足 $Q$ 的最弱断言.
+        $$\{P\}\ C\ \{Q\} \iff P \Rightarrow \mathrm{wlp}(C, Q)$$
+    \end{theorembox}
+
+    {\footnotesize
+    \begin{center}
+       \begin{tabular}{@{}ll@{}}
+  $\mathrm{wlp}(\mathsf{assume}\ B,\ Q)$ & $= B \Rightarrow Q$\\
+  $\mathrm{wlp}(\mathsf{assert}\ B,\ Q)$ & $= B \land Q$\\
+  $\mathrm{wlp}(S_1\,;\,S_2,\ Q)$ & $= \mathrm{wlp}(S_1,\ \mathrm{wlp}(S_2,\ Q))$\\
+  $\mathrm{wlp}(\mathsf{goto}\ b_1,\dots,b_k)$ & $= \bigwedge_i \mathrm{wlp}(b_i)$
+\end{tabular}\par 
+    \end{center}
+    }
+
+    \begin{slideexample}{示例}
+    {\footnotesize
+    \centering
+    \begin{tabular}{@{}l@{\hspace{1.5em}}l@{}}
+        \(1\quad\mathsf{assume}\ e_0>0\) &
+        \(\mathrm{wlp}(S_{1:4},\mathsf{true})\equiv (e_0>0)\Rightarrow\mathrm{wlp}(S_{2:4},\mathsf{true})\)\\
+        \(2\quad\mathsf{assume}\ e_1=\lfloor e_0/2\rfloor\) &
+        \(\mathrm{wlp}(S_{2:4},\mathsf{true})\equiv (e_1=\lfloor e_0/2\rfloor)\Rightarrow\mathrm{wlp}(S_{3:4},\mathsf{true})\)\\
+        \(3\quad\mathsf{assert}\ (0\le e_0\lor e_1=e_0)\) &
+        \(\mathrm{wlp}(S_{3:4},\mathsf{true})\equiv (0\le e_0\lor e_1=e_0)\land\mathrm{wlp}(S_4,\mathsf{true})\)\\
+        \(4\quad\mathsf{assert}\ e_1<e_0\) &
+        \(\mathrm{wlp}(S_4,\mathsf{true})\equiv (e_1<e_0)\land\mathsf{true}\equiv(e_1<e_0)\)
+    \end{tabular}\par
+    \[
+        \mathrm{wlp}(S_{1:4},\mathsf{true}) \equiv
+        \bigl(e_0>0 \land e_1=\lfloor e_0/2\rfloor\bigr)
+        \Rightarrow \bigl((0\le e_0\lor e_1=e_0)\land e_1<e_0\bigr).
+    \]
+    }
+    \end{slideexample}
+    
+
+    \framebreak
+
+    \begin{explanationbox}{验证条件}
+        对于程序 $C$ 和要证明的规约 $\{P\}\ C\ \{Q\}$，Boogie 最终将其转换为 $S = \mathrm{assume}\ P;\ C';\ \mathrm{assert}\ Q$.
+
+        其\underline{验证条件}为
+        \[
+            \mathrm{VC} 
+            \equiv
+            \mathrm{wlp}(S, \mathsf{true})
+            \equiv P \Rightarrow \mathrm{wlp}(C, Q)
+        \]
+    \end{explanationbox}
+    \small
+    \begin{slideexample}{示例}
+    
+    \vspace{1em}
+    快速幂程序的验证条件为
+
+    \[
+    \begin{aligned}
+    \mathrm{VC}\equiv{}&
+      \forall a,n\in\mathbb Z.\quad n\ge0 \;\Rightarrow\; \Bigl[\\
+    &\quad (n\ge0 \land 1\cdot a^n=a^n)\\
+    &\quad {}\land \Bigl(\forall r_0,b_0,e_0\in\mathbb Z.\quad
+          (e_0\ge0 \land r_0 b_0^{e_0}=a^n) \;\Rightarrow\; \Bigl[\\
+    &\qquad \Bigl(e_0>0 \;\Rightarrow\; \forall r_1,b_1,e_1\in\mathbb Z.\quad \Bigl[\\
+    &\qquad\quad \bigl((e_0\bmod 2=1 \land r_1=r_0 b_0)
+                    \lor (e_0\bmod 2\ne1 \land r_1=r_0)\bigr)\\
+    &\qquad\quad {}\land e_1=\lfloor e_0/2\rfloor \land b_1=b_0^2 \Bigr]\\
+    &\qquad\quad {}\Rightarrow\; \bigl[(0\le e_0 \lor e_1=e_0) \land e_1<e_0
+                 \land e_1\ge0 \land r_1 b_1^{e_1}=a^n\bigr]\Bigr)\\
+    &\qquad {}\land (e_0\le0 \;\Rightarrow\; r_0=a^n)\Bigr]\Bigr)\Bigr].
+    \end{aligned}
+    \]
+    \end{slideexample}
+\end{frame}
+
+\begin{frame}[fragile]{Dafny 的验证流程}
+    \framesubtitle{判定验证条件}
+    Boogie 将验证条件 VC 交给 SMT 求解器 Z3 判定其是否\textbf{恒成立}.
+
+    \begin{theorembox}{判定方法}
+        \small
+        VC 恒成立，当且仅当它的否定\textbf{不可满足}.
+
+        因此 Z3 检查：是否存在使 VC 不成立的状态（反例）？
+        \[
+            \mathrm{VC}\ \text{有效}
+            \iff
+            \neg\,\mathrm{VC}\ \text{不可满足}
+        \]
+    \end{theorembox}
+
+\end{frame}
+
+\begin{frame}{小结}
+    \begin{columns}[T,onlytextwidth]
+        \begin{column}{0.56\textwidth}
+            \begin{enumerate}\setlength{\itemsep}{5pt}
+                \item \textbf{Dafny：}在程序中标注 \texttt{requires}、\texttt{ensures}、\texttt{invariant}、\texttt{decreases} 等规约.
+                \item \textbf{翻译到 Boogie：}将程序与规约翻译为 Boogie 程序，并补充良构性、终止性、除零与越界等检查.
+                \item \textbf{消除循环与赋值：}用循环不变式消除循环，将赋值转为 assume 约束，得到只含 \texttt{assume}、\texttt{assert} 与控制流的无环程序.
+                \item \textbf{生成验证条件：}沿控制流反向计算 $\mathrm{wlp}$，得到 $\mathrm{VC}\equiv P\Rightarrow\mathrm{wlp}(C,Q)$.
+                \item \textbf{Z3 判定：}检查 $\neg\mathrm{VC}$ 是否可满足，无反例则验证通过，否则指出未能证明的规约.
+            \end{enumerate}
+        \end{column}
+        \begin{column}{0.40\textwidth}
+                \vspace{5em}
+                \begin{itemize}\setlength{\itemsep}{4pt}
+                    \item 开发者给出前置条件、后置条件、不变式与变式；
+                    \item 验证器自动完成其余的机械推导；
+                    \item 验证通过说明程序满足\textbf{所写的规约}.
+                \end{itemize}
+        \end{column}
+    \end{columns}
+
+\end{frame}
+
+\begin{frame}[plain]
+    \begin{tikzpicture}[remember picture,overlay]
+        \node[text=ECNUred,font=\bfseries\itshape\fontsize{36}{40}\selectfont]
+            at (current page.center) {THANKS};
+    \end{tikzpicture}
+\end{frame}
+
+\end{document}
