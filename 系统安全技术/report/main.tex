@@ -1,0 +1,119 @@
+% !TeX program = xelatex
+\documentclass[a4paper,zihao=-4]{ctexart}
+\usepackage[margin=2.5cm,headheight=18pt,headsep=15pt]{geometry}
+\usepackage{graphicx,booktabs,tabularx,setspace,enumitem}
+\usepackage{xcolor,listings,caption,subcaption,xurl,float}
+\usepackage[hidelinks,pdfpagelabels]{hyperref}
+\usepackage{fancyhdr,needspace}
+% 对齐《人工智能的数学思维》成稿中的字体，正文段落保留原字体。
+\newfontfamily\reportLatin{Times New Roman}
+\newCJKfontfamily\reportSong{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf]
+\newCJKfontfamily\reportHei{FandolHei-Regular.otf}[BoldFont=FandolHei-Bold.otf]
+\newcommand{\courseName}{《系统安全技术》课程报告}
+\newcommand{\reportTitle}{iOS 证书验证漏洞 CVE-2026-114015 的复现与分析}
+\newcommand{\reportRule}{\hrule height 1pt\vskip 1.5pt\hrule height .3pt}
+\fancypagestyle{report}{%
+  \fancyhf{}
+  \fancyhead[L]{\reportSong\zihao{5}\courseName}
+  \fancyhead[R]{\reportLatin\reportSong\zihao{5}\reportTitle}
+  \renewcommand{\headrule}{\reportRule}
+  \fancyfoot[C]{\reportLatin\zihao{5}-\thepage-}
+}
+\hypersetup{pdftitle={iOS 证书验证漏洞 CVE-2026-114015 的复现与分析}}
+\setstretch{1.5}
+\ctexset{section/format += {\raggedright\reportLatin\reportHei\bfseries}, subsection/format += {\raggedright\reportLatin\reportHei\bfseries}}
+\setlist{nosep}
+% 源码和终端输出共用等宽字体，行号仅用于源码。
+\IfFontExistsTF{Menlo}{\newfontfamily\codeFont{Menlo}}{\newcommand{\codeFont}{\ttfamily}}
+\definecolor{codePaper}{HTML}{F4F6F8}
+\definecolor{codeInk}{HTML}{202E3B}
+\definecolor{codeBlue}{HTML}{204E83}
+\definecolor{codeTeal}{HTML}{11685D}
+\definecolor{codeRed}{HTML}{983C38}
+\definecolor{codeMuted}{HTML}{637385}
+\lstdefinestyle{reportCode}{
+  basicstyle=\linespread{1}\fontsize{9bp}{12bp}\selectfont\codeFont\color{codeInk},
+  keywordstyle=\bfseries\color{codeBlue},stringstyle=\color{codeRed},
+  commentstyle=\itshape\color{codeTeal},
+  columns=fullflexible,keepspaces=true,tabsize=4,showstringspaces=false,
+  breaklines=true,breakindent=1.5em,breakautoindent=true,
+  backgroundcolor=\color{codePaper},frame=l,rulecolor=\color{codeBlue},
+  framerule=1.4pt,framesep=6pt,framexleftmargin=21pt,
+  xleftmargin=28.4pt,xrightmargin=6pt,aboveskip=13pt,belowskip=13pt,
+  numbers=left,numbersep=9pt,numberstyle=\codeFont\scriptsize\color{codeMuted},
+  firstnumber=1,numberblanklines=false
+}
+\lstdefinestyle{reportLog}{
+  style=reportCode,numbers=none,framexleftmargin=3pt,xleftmargin=10.4pt,
+  rulecolor=\color{codeMuted},basicstyle=\linespread{1}\fontsize{8.5bp}{12bp}\selectfont\codeFont\color{codeInk}
+}
+\lstset{style=reportCode}
+\captionsetup[figure]{font={small,stretch=1.1},labelfont=bf,skip=5pt,justification=centering}
+\captionsetup[subfigure]{font=small,skip=4pt}
+\setlength{\intextsep}{9pt plus 2pt minus 2pt}
+\setlength{\floatsep}{9pt plus 2pt minus 2pt}
+\newcommand{\mcc}[1]{\underline{\makebox[10em][c]{#1}}}
+\newcommand{\shotwidth}{1}
+\newcommand{\shot}[3][.34]{%
+  \begin{figure}[H]
+    \centering
+    \includegraphics[width=\shotwidth\linewidth,height=#1\textheight,keepaspectratio]{img/#2.png}
+    \caption{#3}
+  \end{figure}}
+\newcommand{\phonepair}[5][.35]{%
+  \begin{figure}[H]
+    \begin{minipage}[c]{#1\linewidth}
+      \centering
+      \includegraphics[width=\linewidth]{img/#2.png}
+      \caption{#3}
+    \end{minipage}\hfill
+    \begin{minipage}[c]{\dimexpr.95\linewidth-#1\linewidth\relax}
+      \setstretch{1.5}\setlength{\parindent}{2em}
+      #4\par #5
+    \end{minipage}
+  \end{figure}}
+\raggedbottom
+\renewcommand{\floatpagefraction}{.75}
+\setlength{\emergencystretch}{3em}
+\begin{document}
+\pagenumbering{gobble}
+\begin{titlepage}
+  \centering
+  \setstretch{1}
+  \reportLatin\reportSong
+  \vspace*{-1.5cm}
+  \begin{minipage}{14.66cm}
+    \zihao{5}\courseName\hfill\reportTitle\par
+    \vspace{1pt}\reportRule
+  \end{minipage}\par
+  % 华东师范大学「标志组合」 https://www.ecnu.edu.cn/wzcd/xxgk/xxbs.htm
+  \vspace{6.45cm}
+  \includegraphics[width=14.6cm]{img/ecnu.pdf}\par
+  \vspace{1.25cm}
+  {\reportHei\zihao{2}\courseName\par}
+  \vspace{.45cm}
+  {\reportSong\zihao{1}\bfseries
+    iOS 证书验证漏洞\\CVE-2026-114015 的复现与分析\par}
+  \vspace{3cm}
+  {\zihao{-3}
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{rc}
+    组\quad 员： & \mcc{} \\
+                 & \mcc{} \\
+                 & \mcc{} \\
+                 & \mcc{}
+  \end{tabular}\par}
+  \vfill
+  {\zihao{-2}2026 年 12 月\par}
+  \vspace*{.25cm}
+\end{titlepage}
+\pagestyle{report}
+\pagenumbering{Roman}
+\begingroup
+\setstretch{1.1}
+\tableofcontents
+\endgroup
+\clearpage
+\pagenumbering{arabic}
+\input{body}
+\end{document}
