@@ -1,16 +1,18 @@
-% !TeX program = xelatex
+% !LW recipe = xe
 \documentclass[a4paper,zihao=-4]{ctexart}
 \usepackage[margin=2.5cm,headheight=18pt,headsep=15pt]{geometry}
 \usepackage{graphicx,booktabs,tabularx,setspace,enumitem}
 \usepackage{xcolor,listings,caption,subcaption,xurl,float}
-\usepackage[hidelinks,pdfpagelabels]{hyperref}
-\usepackage{fancyhdr,needspace}
-% 对齐《人工智能的数学思维》成稿中的字体，正文段落保留原字体。
+\usepackage[pdfpagelabels,colorlinks=true,allcolors=blue,linktoc=all]{hyperref}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\AddToHook{cmd/cite/before}{\nobreak\hspace{0pt}}
 \newfontfamily\reportLatin{Times New Roman}
 \newCJKfontfamily\reportSong{FandolSong-Regular.otf}[BoldFont=FandolSong-Bold.otf]
 \newCJKfontfamily\reportHei{FandolHei-Regular.otf}[BoldFont=FandolHei-Bold.otf]
 \newcommand{\courseName}{《系统安全技术》课程报告}
-\newcommand{\reportTitle}{iOS 证书验证漏洞 CVE-2026-114015 的复现与分析}
+\newcommand{\reportTitle}{Apple 证书验证漏洞 CVE-2026-114015 的复现与分析}
 \newcommand{\reportRule}{\hrule height 1pt\vskip 1.5pt\hrule height .3pt}
 \fancypagestyle{report}{%
   \fancyhf{}
@@ -19,11 +21,10 @@
   \renewcommand{\headrule}{\reportRule}
   \fancyfoot[C]{\reportLatin\zihao{5}-\thepage-}
 }
-\hypersetup{pdftitle={iOS 证书验证漏洞 CVE-2026-114015 的复现与分析}}
+\hypersetup{pdftitle={\reportTitle}}
 \setstretch{1.5}
 \ctexset{section/format += {\raggedright\reportLatin\reportHei\bfseries}, subsection/format += {\raggedright\reportLatin\reportHei\bfseries}}
 \setlist{nosep}
-% 源码和终端输出共用等宽字体，行号仅用于源码。
 \IfFontExistsTF{Menlo}{\newfontfamily\codeFont{Menlo}}{\newcommand{\codeFont}{\ttfamily}}
 \definecolor{codePaper}{HTML}{F4F6F8}
 \definecolor{codeInk}{HTML}{202E3B}
@@ -41,7 +42,28 @@
   framerule=1.4pt,framesep=6pt,framexleftmargin=21pt,
   xleftmargin=28.4pt,xrightmargin=6pt,aboveskip=13pt,belowskip=13pt,
   numbers=left,numbersep=9pt,numberstyle=\codeFont\scriptsize\color{codeMuted},
-  firstnumber=1,numberblanklines=false
+  firstnumber=1,numberblanklines=false,
+  literate={*}{{\char42}}1
+}
+% 补丁新增行：在行号及代码下方绘制底色，保留原有语法高亮。
+\definecolor{patchPaper}{HTML}{DDF5E6}
+\definecolor{patchGreen}{HTML}{12663F}
+\newcommand{\patchNumber}[1]{%
+  \ifnum\value{lstnumber}>5\relax
+    \ifnum\value{lstnumber}<11\relax
+      \rlap{\kern-18pt\smash{%
+        \color{patchPaper}\rule[-3.6bp]{\dimexpr\linewidth+27pt\relax}{12.05bp}%
+      }}%
+      \rlap{\kern-18pt\smash{\color{patchGreen}\rule[-3.6bp]{2pt}{12.05bp}}}%
+      \color{patchGreen}\bfseries
+    \fi
+  \fi
+  \codeFont\scriptsize\makebox[0pt][r]{#1}}
+\lstdefinestyle{reportPatch}{
+  style=reportCode,language=C,
+  basicstyle=\linespread{1}\fontsize{8.5bp}{12bp}\selectfont\codeFont\color{codeInk},
+  numberstyle=\color{codeMuted}\patchNumber,
+  literate={*}{{\char42}}1 {+}{{{\color{patchGreen}\bfseries+}}}1 {++}{{++}}2
 }
 \lstdefinestyle{reportLog}{
   style=reportCode,numbers=none,framexleftmargin=3pt,xleftmargin=10.4pt,
@@ -52,20 +74,34 @@
 \captionsetup[subfigure]{font=small,skip=4pt}
 \setlength{\intextsep}{9pt plus 2pt minus 2pt}
 \setlength{\floatsep}{9pt plus 2pt minus 2pt}
-\newcommand{\mcc}[1]{\underline{\makebox[10em][c]{#1}}}
+\newcommand{\member}[2]{\underline{\makebox[10em][c]{\makebox[3em][s]{\songti #1}\quad #2}}}
 \newcommand{\shotwidth}{1}
-\newcommand{\shot}[3][.34]{%
+\NewDocumentCommand{\shot}{O{.34} m m o}{%
   \begin{figure}[H]
     \centering
-    \includegraphics[width=\shotwidth\linewidth,height=#1\textheight,keepaspectratio]{img/#2.png}
-    \caption{#3}
+    \begin{tikzpicture}
+      \node[anchor=north west,inner sep=0pt,outer sep=0pt] (screen) at (0,0)
+        {\includegraphics[width=\shotwidth\linewidth,height=#1\textheight,keepaspectratio]{img/#2.png}};
+      \IfValueT{#4}{%
+        \begin{scope}[overlay,x={(screen.north east)},y={(screen.south west)}]
+          #4
+        \end{scope}}
+    \end{tikzpicture}
+    \caption{#3}\label{fig:#2}
   \end{figure}}
+% 原图宽、高及红框左上、右下角的像素坐标，原点在左上角。
+\definecolor{logHighlight}{HTML}{FF4949}
+\newcommand{\logboxes}[3]{%
+  \foreach \xa/\ya/\xb/\yb in {#3}{
+    \draw[draw=logHighlight,line width=.75bp,rounded corners=.65bp]
+      ({\xa/#1},{\ya/#2}) rectangle ({\xb/#1},{\yb/#2});
+  }}
 \newcommand{\phonepair}[5][.35]{%
   \begin{figure}[H]
     \begin{minipage}[c]{#1\linewidth}
       \centering
       \includegraphics[width=\linewidth]{img/#2.png}
-      \caption{#3}
+      \caption{#3}\label{fig:#2}
     \end{minipage}\hfill
     \begin{minipage}[c]{\dimexpr.95\linewidth-#1\linewidth\relax}
       \setstretch{1.5}\setlength{\parindent}{2em}
@@ -75,33 +111,31 @@
 \raggedbottom
 \renewcommand{\floatpagefraction}{.75}
 \setlength{\emergencystretch}{3em}
+\newcommand{\figref}[1]{图~\ref{fig:#1}}
+\newcommand{\testSite}{\href{https://demo.guru99.com/}{\texttt{demo.guru99.com}}}
 \begin{document}
 \pagenumbering{gobble}
 \begin{titlepage}
+  \thispagestyle{empty}
   \centering
   \setstretch{1}
   \reportLatin\reportSong
-  \vspace*{-1.5cm}
-  \begin{minipage}{14.66cm}
-    \zihao{5}\courseName\hfill\reportTitle\par
-    \vspace{1pt}\reportRule
-  \end{minipage}\par
-  % 华东师范大学「标志组合」 https://www.ecnu.edu.cn/wzcd/xxgk/xxbs.htm
-  \vspace{6.45cm}
+  \vspace*{5.65cm}
   \includegraphics[width=14.6cm]{img/ecnu.pdf}\par
   \vspace{1.25cm}
   {\reportHei\zihao{2}\courseName\par}
   \vspace{.45cm}
   {\reportSong\zihao{1}\bfseries
-    iOS 证书验证漏洞\\CVE-2026-114015 的复现与分析\par}
+    Apple 证书验证漏洞\\CVE-2026-114015 的复现与分析\par}
   \vspace{3cm}
   {\zihao{-3}
   \renewcommand{\arraystretch}{1.25}
   \begin{tabular}{rc}
-    组\quad 员： & \mcc{} \\
-                 & \mcc{} \\
-                 & \mcc{} \\
-                 & \mcc{}
+    小组成员： & \member{李鹏达}{51295902062} \\
+              & \member{陈喆}{51295902019} \\
+              & \member{周仕哲}{51295902176} \\
+              & \member{甄元浩}{51295902187} \\[2pt]
+              & {\zihao{5}（以姓氏笔划为序）}
   \end{tabular}\par}
   \vfill
   {\zihao{-2}2026 年 12 月\par}
@@ -111,6 +145,7 @@
 \pagenumbering{Roman}
 \begingroup
 \setstretch{1.1}
+\hypersetup{linkcolor=black}
 \tableofcontents
 \endgroup
 \clearpage
