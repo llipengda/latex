@@ -1,0 +1,246 @@
+% !TeX root = main.tex
+\section{Emu3 开源项目解析}
+% 链接固定到本文分析的版本，避免仓库更新后行号发生变化。
+\newcommand{\emusrc}[2]{\href{https://github.com/baaivision/Emu3/blob/dbbf9858194d70b8c58293e219ecffe22df0f9c7/#1}{\code{#2}}}
+
+\subsection{项目概况}
+
+Emu3 是北京智源人工智能研究院于 2024 年开源的多模态大模型，支持图像理解、图像生成及视频生成等任务\cite{emu3}。
+其核心思路是利用视觉分词器将图像和视频也表示为离散的 token，使其能够与文本组成同一个序列。
+这样，无论是根据图片生成文字说明，还是根据文字描述生成图片，都可以转化成同一个任务，即采用自回归的方式预测序列中的下一个 token。
+
+本文选取官方仓库\cite{emu3code} 的 \code{dbbf985} 版本进行分析。
+在 \code{emu3} 目录下，\code{tokenizer} 实现了视觉分词器，\code{mllm} 实现了图文输入的处理及模型的前向计算，\code{train} 则提供了训练数据的预处理及微调程序。
+
+\subsection{视觉分词器的实现}
+
+\point{（1）视频的时空下采样}
+
+Emu3 利用三维卷积在时间维度上压缩视频，同时保留相邻帧的信息。
+以一段包含 16 帧、分辨率为 $512\times512$ 的视频为例，\emusrc{autoencode.py}{autoencode.py} 第 39 至 43 行将其分为 4 组，每组包含连续的 4 帧。
+
+在 \emusrc{emu3/tokenizer/modeling_emu3visionvq.py}{modeling\_emu3visionvq.py} 中，编码器先逐帧提取图像特征，将每帧的高和宽分别缩小为原来的 $1/8$，再对同一组内的帧进行如下处理。
+\begin{lstlisting}[style=emupython,firstnumber=584]
+h = h.reshape(-1, t, *h.shape[1:])
+h = h.permute(0, 2, 1, 3, 4)
+
+for conv in self.time_conv:
+    h = self.act(conv(h))
+
+h = self.time_res_stack(h)
+h = h.permute(0, 2, 1, 3, 4)
+\end{lstlisting}
+
+第 584 至 585 行将逐帧提取的特征按原来的分组排列，并将时间维移至通道维之后。
+此时每组有 4 张 $64\times64$ 的特征图。
+第 587 行中的 \code{time\_conv} 包含两个 \code{Emu3VisionVQTemporalDownsample} 模块。
+由第 427 至 428 行可知，三维卷积核的大小为 $(4,3,3)$，步长为 $(2,1,1)$。
+因此，卷积在时间维度上每次移动两帧，在空间上每次移动一个位置。
+经过两次卷积后，每组特征图的数量由 4 减至 2，再减至 1，高和宽则保持不变。
+
+如果将这 16 帧分别作为图片进行编码，共需 $16\times64\times64=65536$ 个视觉 token。
+采用上述方法，整段视频只需 $4\times64\times64=16384$ 个视觉 token。
+两种情况下，每张特征图的大小相同，但后者每个位置的特征已经包含了相邻帧的信息，因此在后续量化与解码中能够体现时间上下文。
+
+\point{（2）视觉特征的量化}
+
+对于单张图片，\code{encode} 将其复制为连续 4 帧相同的画面，沿用上述编码过程。
+这样，一张图片和一组视频帧均可得到一张特征图，经过 \code{quant\_conv} 变换后，使用同一个码本进行量化。
+
+\code{Emu3VisionVQVectorQuantizer} 类使用 \code{nn.Embedding} 保存了一个包含 32768 个向量的码本。
+其 \code{forward} 函数为特征图上的每个向量查找码本中与之距离最近的向量，并返回相应的下标。
+\begin{lstlisting}[style=emupython,firstnumber=456]
+b, t, c, h, w = x.shape
+x = x.permute(0, 1, 3, 4, 2).contiguous()
+x_flattened = x.view(-1, c)
+
+codebook = self.embedding.weight
+
+d = torch.sum(x_flattened ** 2, dim=1, keepdim=True) + \
+    torch.sum(codebook ** 2, dim=1) - 2 * \
+    torch.einsum('bd,dn->bn', x_flattened, codebook.permute(1, 0))
+
+indices = torch.argmin(d, dim=1)
+indices = indices.view(b, t, h, w)
+return indices
+\end{lstlisting}
+
+第 457 至 458 行将通道维移至最后，再将每个位置的特征向量排成一行。
+以一张 $512\times512$ 的图片为例，若每个向量有 $c$ 个分量，则 \code{x\_flattened} 和 \code{codebook} 的形状分别为 $(4096,c)$ 和 $(32768,c)$。
+
+第 462 至 464 行利用 $\|x-e\|_2^2=\|x\|_2^2+\|e\|_2^2-2x^\mathsf{T}e$ 计算欧氏距离的平方。
+前两项分别为各特征向量和码本向量的模长平方，\code{torch.einsum} 则将特征矩阵与转置后的码本相乘，求出两两之间的内积。
+所得矩阵 \code{d} 的每一行记录了同一位置的特征向量与码本中所有向量的距离平方。
+因此，按行调用 \code{torch.argmin} 便可为每个位置选出一个编号，再通过 \code{view} 恢复原来的行列关系。
+
+\point{（3）图像和视频的重建}
+
+解码时，\code{Emu3VisionVQModel.decode} 根据编号从量化时所用的码本中取出向量。
+\begin{lstlisting}[style=emupython,firstnumber=795]
+b, t, h, w = x.shape
+quant = self.quantize.embedding(x.flatten())
+c = quant.shape[-1]
+quant = quant.view(b, t, h, w, c).permute(0, 4, 1, 2, 3).contiguous()
+quant2 = self.post_quant_conv(quant)
+\end{lstlisting}
+
+第 796 至 798 行查表后将各个向量按原来的空间位置排列。
+解码器同时接收重排后的 \code{quant} 以及经过卷积变换的 \code{quant2}，据此重建图片。
+原始特征向量若在量化时对应同一编号，解码时便只能取出同一个码本向量。
+因此，即使不经过语言模型，视觉分词器重建的图片与原图也可能存在差异。
+
+重建视频时，解码器需要将每组的一张特征图还原为 4 帧画面。
+第 689 至 690 行依次调用两个时间上采样模块，其实现如下。
+\begin{lstlisting}[style=emupython,firstnumber=412]
+def forward(self, x: torch.Tensor):
+    b, c, t, h, w = x.shape
+    x = x.permute(0, 1, 3, 4, 2).contiguous().view(b, -1, t)
+    x = F.interpolate(x, scale_factor=2.0, mode="nearest")
+    x = x.view(b, c, h, w, -1).permute(0, 1, 4, 2, 3).contiguous()
+    x = self.conv(x)
+    return x
+\end{lstlisting}
+
+第 414 至 417 行先沿时间维进行最近邻插值，再对插值结果进行三维因果卷积。
+例如，将两个时刻的特征 $a$ 和 $b$ 插值为 $(a,a,b,b)$ 后，两个 $b$ 所对应的卷积窗口分别为 $(a,a,b)$ 和 $(a,b,b)$，因而卷积的输出可以不同。
+解码器由此逐步恢复每组的 4 帧画面。
+对于单张图片，第 813 行只取其中的第一帧作为重建结果。
+
+\subsection{多模态大语言模型的实现}
+
+\point{（1）图文序列的构造}
+
+为避免码本下标与文本编号冲突，\emusrc{emu3/mllm/tokenization_emu3.py}{tokenization\_emu3.py} 将 32768 个码本下标分别映射为特殊 token。
+例如，下标 1 对应的 \code{<|visual token 000001|>} 在词表中有独立的编号，只占一个位置。
+
+\emusrc{emu3/mllm/processing_emu3.py}{processing\_emu3.py} 中的 \code{Emu3Processor} 负责将图片和文字组织成模型的输入序列。
+其中，\code{to\_imgstr} 将码本下标逐一转换为上述特殊 token 的字符串，再按行拼接。
+\begin{lstlisting}[style=emupython,firstnumber=250]
+image_row_str = ["".join(token_row) for token_row in image_token_str]
+imgstr = self.tokenizer.eol_token.join(image_row_str)
+return imgstr
+\end{lstlisting}
+
+第 250 行将同一行的字符串直接相连，第 251 行在相邻两行之间插入换行符。
+以一张 $512\times512$ 的图片为例，编号矩阵有 64 行，\code{join} 在相邻两行之间共插入 63 个换行符，末尾的换行符则留待外层构造输入序列时补齐。
+ 
+
+对于视频，论文给出的预训练数据格式还在各帧末尾插入帧结束符，并在视觉 token 之前用文字注明视频的分辨率、帧率及时长\cite{emu3}。
+
+\point{（2）图像理解与生成时的输入序列}
+
+在 \emusrc{multimodal_understanding.py}{multimodal\_understanding.py} 中，程序加载 Emu3-Chat，将 \code{Emu3Processor} 的 \code{mode} 设为 \code{U}。
+此时，图片由用户提供，程序在 \code{processing\_emu3.py} 中按如下方式构造图像部分的输入。
+\begin{lstlisting}[style=emupython,firstnumber=164]
+h, w = image_tokens[idx].shape
+imgstr = self.to_imgstr(image_tokens[idx])
+image_prompt = (
+    self.tokenizer.boi_token +
+    self.prefix_template.format(H=h, W=w) +
+    self.tokenizer.img_token +
+    imgstr +
+    self.tokenizer.eol_token +
+    self.tokenizer.eof_token +
+    self.tokenizer.eoi_token
+)
+\end{lstlisting}
+
+第 164 行从编号矩阵中读出特征图的高和宽，将其以 \code{64*64} 的形式写在图像起始标记 \code{boi\_token} 与视觉内容起始标记 \code{img\_token} 之间。
+第 171 行补上最后一行的换行符，随后写入帧结束符和图像结束符。
+程序再将整张图片和用户的问题依次填入对话模板，由模型生成回答。
+
+在 \emusrc{image_generation.py}{image\_generation.py} 中，程序加载 Emu3-Gen，将 \code{mode} 设为 \code{G}。
+此时，程序根据用户指定的宽高比及目标面积计算特征图的高和宽，再构造输入序列。
+\begin{lstlisting}[style=emupython,firstnumber=178]
+image_prompt = (
+    self.tokenizer.boi_token +
+    self.prefix_template.format(H=h, W=w) +
+    self.tokenizer.img_token
+)
+prompt += (text_prompt + image_prompt)
+\end{lstlisting}
+
+文生图时，文字描述排在图片之前，图像部分到 \code{img\_token} 为止。
+图像理解中作为已知输入传入的视觉 token（如 $512\times512$ 对应的 4096 个编号），在文生图时则由模型自回归预测。
+
+
+\subsection{图像生成与解码}
+
+在 \emusrc{emu3/mllm/modeling_emu3.py}{modeling\_emu3.py} 中，模型对图文共用的词表计算得分。
+生成图片时，程序根据特征图的尺寸限制每个位置可选的编号。
+\emusrc{emu3/mllm/utils_emu3.py}{utils\_emu3.py} 中控制换行及帧结束的代码如下。
+\begin{lstlisting}[style=emupython,firstnumber=57]
+if offset % (width + 1) == 0:
+    return (self.eol_token, )
+elif offset == (width + 1) * height + 1:
+    return (self.eof_token, )
+\end{lstlisting}
+
+其中，\code{offset} 为序列长度减去 \code{img\_token} 的下标，初值为 1。
+以 $64\times64$ 的编号矩阵为例，前 64 个位置允许从视觉 token 的编号范围内采样，第 65 个位置只允许生成换行符。
+换行符也占一个位置，因此每行的长度为 65。
+最后一行换行后，\code{offset} 为 $65\times64+1$，程序随即要求生成帧结束符，再依次生成图像结束符和序列结束符。
+
+\code{model.generate} 返回的序列中还包含原始输入。
+图像理解程序截去输入部分，只对新增的文字进行解码。
+而在文生图时，图像起始标记位于输入中，结束标记位于生成的内容中，因而程序将完整序列传给 \code{processor.decode}。
+其中，\code{multimodal\_decode} 取出两个标记之间的内容，逐行提取码本下标，交给视觉分词器重建图片。
+
+\subsection{训练数据及模型微调}
+
+Emu3 使用 LAION-High-Resolution 中的图片和 InternVid 中的视频训练视觉分词器\cite{emu3}。
+在构造图文预训练数据时，作者先利用 GPT-4V 为约 100 万张图片生成详细说明，用这些图文对微调 Emu2-17B，再利用微调后的模型为其他图片生成说明。
+
+一张 $512\times512$ 的图片就包含 4096 个视觉 token，而与之配对的文字说明通常要短得多。
+若对序列中的每个位置赋予相同的权重，视觉 token 对总损失的贡献往往会大得多。
+因此，作者在预训练时将视觉 token 的损失权重设为 0.5\cite{emu3}。
+
+在项目提供的图像生成微调程序中，\emusrc{emu3/train/prepare_data.py}{prepare\_data.py} 预先将图片编码，按样本将编号矩阵与文字说明保存至 \code{.pth} 文件，避免每轮训练时重复调用视觉编码器。
+\emusrc{emu3/train/train.py}{train.py} 使用 \emusrc{emu3/train/datasets.py}{datasets.py} 中的 \code{Emu3FeatureDataset} 加载这些文件，将图文拼接为输入序列，并按如下方式构造训练标签。
+
+\begin{lstlisting}[style=emupython,firstnumber=51]
+labels = sample["input_ids"]
+if self.args.apply_loss_on_only_vision:
+    labels = torch.where(torch.logical_and(labels >= self.bov, labels <= self.eov), labels, self.args.ignore_index)
+
+sample["labels"] = labels
+\end{lstlisting}
+
+其中，\code{bov} 和 \code{eov} 分别是码本中第一个和最后一个向量对应的词表编号。
+默认情况下，第 53 行将此范围外的标签置为 $-100$，只对视觉 token 计算损失。
+例如，换行位置由程序根据图片宽度确定，微调时无需预测换行符。
+换行符仍保留在输入中，供模型预测下一行的第一个视觉 token。
+
+\subsection{模型评测结果及分析}
+
+以下评测结果均来自 Emu3 原论文\cite{emu3}。
+Emu3 与 CogVideoX-5B 在 VBench 上的总分接近，分别为 80.96 和 81.61，但在空间关系这一项上，Emu3 仅得到 37.11 分，明显低于 CogVideoX-5B 的 66.35 分。
+在图像理解任务中，Emu3 在 OCRBench 上的得分高于 LLaVA-1.6（HD，Vicuna-7B），两者分别为 687 和 532，而在多学科问答测试 MMMU 上则分别为 31.6 和 35.1。
+
+在文生图任务中，作者分别使用 GenEval 原有的提示词和经 GPT-4V 改写的提示词进行评测。
+表~\ref{tab:geneval} 列出了论文附录表 7 中的部分结果。
+
+\begin{table}[H]
+\centering\small
+\caption{不同提示词及后训练方式下的 GenEval 评测结果\cite{emu3}}\label{tab:geneval}
+\begin{tabular}{lccccc}
+\toprule
+模型 & 改写提示词 & 单个物体 & 数量 & 相对位置 & 总分\\
+\midrule
+Chameleon & --- & --- & --- & --- & 0.39\\
+SDXL & --- & 0.98 & 0.39 & 0.15 & 0.55\\
+Emu3 & 否 & 0.98 & 0.34 & 0.17 & 0.54\\
+Emu3 & 是 & 0.99 & 0.42 & 0.49 & 0.66\\
+Emu3-DPO & 否 & 0.98 & 0.33 & 0.15 & 0.52\\
+Emu3-DPO & 是 & 0.99 & 0.38 & 0.45 & 0.64\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+使用原始提示词时，Emu3 的总分为 0.54，略低于 SDXL 的 0.55。
+改写提示词后，Emu3 在单个物体这一项上仅提高了 0.01，相对位置的得分却由 0.17 提高到 0.49，总分也随之升至 0.66。
+作者认为，这与预训练时采用了大量详细的图像描述有关，改写后的提示词更接近训练数据中的描述。
+相比之下，在两种提示词下，Emu3-DPO 的总分均比 Emu3 低 0.02，数量和相对位置两项也均未得到改善。
+
+结合前面的源码可以看出，生成图片时，程序能根据图片宽度确定每一行的结束位置，却无法规定物体应当出现的具体位置。
+物体之间的相对位置仍需模型根据文字描述判断，这也正是改写提示词后得分提升较大的一项。

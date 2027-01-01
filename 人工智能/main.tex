@@ -1,0 +1,79 @@
+% !LW recipe = xe
+% 编译：latexmk -xelatex main.tex
+\documentclass[UTF8,a4paper,zihao=-4,linespread=1.5,fontset=fandol,scheme=chinese]{ctexart}
+\usepackage[top=25mm,bottom=20mm,left=30mm,right=25mm,footskip=7mm]{geometry}
+\usepackage[cmex10]{amsmath}
+\usepackage{booktabs,caption,float,needspace}
+\usepackage{xcolor,listings}
+% Emu3 源码摘录，行号对应仓库的 dbbf985 版本。
+\lstdefinestyle{emupython}{
+  language=Python,
+  basicstyle=\linespread{1.04}\small\ttfamily\color{black!90},
+  keywordstyle=\color{purple!90!black},
+  morekeywords={True,False,None},
+  emph={interpolate,reshape,conv,join,permute,contiguous,view,flatten,embedding,sum,einsum,argmin,format,to_imgstr,logical_and,where}, emphstyle=\color{blue!60!black},
+  emph={[2]self}, emphstyle={[2]\color{teal!80!black}},
+  commentstyle=\color{green!40!black}, stringstyle=\color{red!70!black},
+  backgroundcolor=\color{black!3}, frame=single,
+  rulecolor=\color{black!28}, framerule=.4pt, framesep=5pt,
+  numbers=left, numberstyle=\scriptsize\ttfamily\color{black!55},
+  numbersep=10pt, framexleftmargin=30pt, xleftmargin=35.4pt, xrightmargin=5.4pt,
+  aboveskip=10pt, belowskip=8pt, columns=fullflexible,
+  keepspaces=true, showstringspaces=false, tabsize=4, breaklines=true, breakatwhitespace=true, breakindent=2em
+}
+\usepackage[backend=bibtex,style=numeric,sorting=none,giveninits=true,
+  maxbibnames=3,minbibnames=3,date=iso,seconds=true]{biblatex}
+\addbibresource{references.bib}
+% biblatex 3.21 的 BibTeX 后端未复制上一轮引用顺序。
+\AtBeginDocument{%
+  \ifcsundef{blx@lastcites@0}
+    {\csletcs{blx@lastcites@0}{blx@prelim@lastcites@0}}{}}
+
+\renewcommand*{\bibfont}{\zihao{5}}
+\setlength{\bibitemsep}{.5em}
+% 将链接放在题名上，避免长网址占据多行。
+\DeclareFieldFormat*{title}{\iffieldundef{url}{#1}{\href{\thefield{url}}{#1}}}
+\renewbibmacro*{url+urldate}{}
+\usepackage[hidelinks,unicode]{hyperref}
+\IfFontExistsTF{SimSun}{\setCJKmainfont{SimSun}[AutoFakeBold=2]}{}
+\IfFontExistsTF{Times New Roman}{\setmainfont{Times New Roman}}{\setmainfont{texgyretermes-regular.otf}}
+\setmonofont{lmmono10-regular.otf}[Scale=0.9]
+\hypersetup{pdftitle={《人工智能》课程期末报告},pdfauthor={李鹏达}}
+\ctexset{
+  section={format=\raggedright\heiti\bfseries\zihao{3},
+    beforeskip=1.1ex,afterskip=1.2ex,aftername=\quad},
+  subsection={format=\raggedright\heiti\bfseries\zihao{4},
+    beforeskip=1.6ex,afterskip=.8ex,aftername=\quad}
+}
+\pagestyle{plain}
+\setlength{\parindent}{2\ccwd}
+\setlength{\emergencystretch}{2em}
+\setlength{\intextsep}{10pt}
+\captionsetup[table]{position=top,skip=5pt,font=small,labelsep=quad}
+\raggedbottom
+\clubpenalty=8000
+\widowpenalty=10000
+\newcommand{\point}[1]{\par\Needspace{4\baselineskip}\noindent{\heiti #1}\par\nopagebreak}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{\heiti\textbf{《人工智能》课程期末报告}}
+\author{李鹏达\quad 51295902062\\
+  \normalsize 小组其他成员：甄元浩、周仕哲}
+\date{}
+
+\begin{document}
+{\linespread{1.1}\selectfont\maketitle}
+
+\input{instructgpt}
+\clearpage
+\input{emu3}
+
+\clearpage
+\section*{大语言模型使用说明}
+
+第一部分中，我使用了大语言模型辅助检索了相关问题的互联网真实案例及近期研究进展；
+在第二部分中，我借助大语言模型梳理和分析了 Emu3 开源项目的源码。此外，我还使用了大语言模型辅助完成本报告的排版和部分语句的润色。所有由大模型给出的内容均经过了人工复核。
+
+\printbibliography[title={参考文献}]
+
+\end{document}
